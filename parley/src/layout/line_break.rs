@@ -22,7 +22,7 @@ use crate::{BaselineShift, OverflowWrap, TextWrapMode, VerticalAlign, WhiteSpace
 
 use core::range::Range;
 use parley_engine::shape::{
-    Character, PendingLine, ReshapedTextMark, Reshaper, ShapedCluster, Whitespace,
+    Character, Edit, PendingLine, ReshapedTextMark, Reshaper, ShapedCluster, Whitespace,
 };
 use parley_engine::{ShapedSlice, ShapedText};
 use smallvec::SmallVec;
@@ -1166,19 +1166,20 @@ impl<'a, B: Brush> BreakLines<'a, B> {
         }
 
         let line = &self.state.line;
+        let data = &self.layout.data;
         // We explicitly test whether we're ending the line in the reshaped start of the line, as we
         // can't pass reshaped clusters' indices into `edge_is_unsafe_to_break`. Such lines need to
         // be reshaped as a whole.
-        let end_is_unsafe_to_break = line.in_reshaped_start
-            || edge_is_unsafe_to_break(
-                &self.layout.data.shaped_text,
-                line.chars.end,
-                line.clusters.end,
-            );
+        let end_is_reshaped = line.in_reshaped_start
+            || edge_is_unsafe_to_break(&data.shaped_text, line.chars.end, line.clusters.end)
+            // Soft hyphen, counting its room: a line ending at a soft hyphen ends in a hyphen, so
+            // whether the line fits is asked with the hyphen included. `commit_line` commits the
+            // line with its hyphen, and `reshape_line` applies the hyphen's edit to the line's end.
+            || ends_at_soft_hyphen(&data.text, &data.shaped_text, line.chars.end);
 
         // Note that, if the end needs no reshaping, reshaping changes only the line's start. We
         // already took that into account when fitting the line.
-        end_is_unsafe_to_break && overflows(self, max_advance, position)
+        end_is_reshaped && overflows(self, max_advance, position)
     }
 
     /// Attempt breaking the line again, this time ending it before the opportunity at `position`
@@ -1983,10 +1984,15 @@ fn commit_line<B: Brush>(
     state.clusters.end = state.clusters.end.min(shaped_clusters.len() as u32);
     state.items.end = state.items.end.min(layout.data.runs.len());
 
-    // Reshape the line if its edges fell at positions that are unsafe to break at.
+    // Reshape the line if its edges fell at positions that are unsafe to break at, or if it ends at
+    // a soft hyphen, which then shows as a hyphen.
     let (reshaped_line, reshaped_advance) =
         (edge_is_unsafe_to_break(shaped_text, state.chars.start, state.clusters.start)
-            || edge_is_unsafe_to_break(shaped_text, state.chars.end, state.clusters.end))
+            || edge_is_unsafe_to_break(shaped_text, state.chars.end, state.clusters.end)
+            // Soft hyphen, committing the line with its hyphen: the line's committed glyphs and
+            // advance include the hyphen. `overflows_once_reshaped` counted the hyphen's room when
+            // the line was fitted, and `reshape_line` applies the hyphen's edit to the line's end.
+            || ends_at_soft_hyphen(&layout.data.text, shaped_text, state.chars.end))
         .then(
             #[inline(never)]
             || {
@@ -2241,12 +2247,64 @@ fn reshape_line(
         // We walked the whole reshaped start (including if there is no reshaped start).
         _ => start.advance_delta(),
     };
-    let end = reshaper.measure_end(text, shaped_text, line.chars.end, None);
+    // Soft hyphen, applying the edit to the line's end: a line ending at a soft hyphen ends in a
+    // hyphen. This serves both `overflows_once_reshaped`, which counts the hyphen's room when
+    // fitting the line, and `commit_line`, which commits the line with its hyphen.
+    let edit = line_end_edit(reshaper, text, shaped_text, line.chars.end);
+    let end = reshaper.measure_end(text, shaped_text, line.chars.end, edit);
     let pending = reshaper.line(text, shaped_text, &start, &end);
     (
         pending,
         line.x + (pending.advance_delta() - already_applied_delta),
     )
+}
+
+/// Whether a line ending at character index `line_end_char` ends just after a soft hyphen (U+00AD)
+/// with more text to come, so that a word is broken there.
+#[inline(always)]
+fn ends_at_soft_hyphen(text: &str, shaped_text: &ShapedText, line_end_char: u32) -> bool {
+    let characters = shaped_text.characters();
+    let end = line_end_char as usize;
+    // There is a character before the line's end,
+    end > 0
+        // text follows the line's end,
+        && end < characters.len()
+        // and the character before the line's end is a soft hyphen.
+        && text[characters[end - 1].text_byte_start as usize..].starts_with('\u{00AD}')
+}
+
+/// The edit ending a line at character index `line_end_char`.
+///
+/// A line ending where a word is broken at a soft hyphen ends in a hyphen: the soft hyphen is
+/// replaced by U+2010 HYPHEN if the font of the run at the line's end maps it, otherwise by U+002D
+/// HYPHEN-MINUS, otherwise it is left as it is. Replacing the soft hyphen, rather than inserting
+/// after it, shapes the hyphen together with the character before it, so the two kern.
+///
+/// In a vertical column the hyphen lies on its side, as the soft hyphen it replaces does: a soft
+/// hyphen is a grapheme of its own that Unicode orients sideways, so the run holding it is never
+/// upright.
+fn line_end_edit(
+    reshaper: &mut Reshaper,
+    text: &str,
+    shaped_text: &ShapedText,
+    line_end_char: u32,
+) -> Option<Edit<'static>> {
+    // 1. Only a line that ends where a word is broken at a soft hyphen gets a hyphen.
+    if !ends_at_soft_hyphen(text, shaped_text, line_end_char) {
+        return None;
+    }
+    // 2. Find the run holding the line's last character, the soft hyphen. The reshaper shapes the
+    //    inserted text with that run's font and without font fallback, so that font decides which
+    //    hyphen can be shown.
+    let run_index = shaped_text
+        .runs()
+        .partition_point(|run| run.characters_range.end < line_end_char);
+    // 3. The first hyphen that font maps replaces the soft hyphen: U+2010, then U+002D. If it maps
+    //    neither, the line's end is left as it is.
+    [("\u{2010}", '\u{2010}'), ("-", '-')]
+        .into_iter()
+        .find(|&(_, ch)| reshaper.run_font_maps(shaped_text, run_index as u32, ch))
+        .map(|(hyphen, _)| Edit::new(1, hyphen))
 }
 
 /// Whether a line edge at character index `char` needs reshaping. `cluster` is the first shaped

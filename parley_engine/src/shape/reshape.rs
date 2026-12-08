@@ -1153,13 +1153,7 @@ impl Reshaper {
     ///
     /// Returns the font unit scale.
     fn shape_like_run(&mut self, shaped: &ShapedText, run: &ShapedRun) -> f32 {
-        let font = &shaped.fonts()[run.font_index];
-        let face = cache::ShapeDataKey::new(font.font.data.id(), font.font.index);
-        let base_font = self.shape_data_cache.entry(face, || {
-            let (data, _) = font.font.data.clone().into_raw_parts();
-            // TODO: How do we want to handle errors like this?
-            harfrust::Font::new(data, font.font.index).unwrap()
-        });
+        let (face, base_font) = run_font(&mut self.shape_data_cache, shaped, run);
         // The run's coordinates already include the synthesis's and the item's variations.
         let instance = base_font
             .instance_builder()
@@ -1220,6 +1214,32 @@ impl Reshaper {
         .expect("buffer direction and script match the shape plan");
         run.font_size / instance.units_per_em() as f32
     }
+
+    /// Whether the font run `run_index` of `shaped` was shaped with maps `ch` to a glyph.
+    ///
+    /// Text inserted by an [`Edit`] is shaped with the font of the run at the line's edge, without
+    /// font fallback, so this tells whether that font can show it.
+    pub fn run_font_maps(&mut self, shaped: &ShapedText, run_index: u32, ch: char) -> bool {
+        let run = &shaped.runs()[run_index as usize];
+        let (_, font) = run_font(&mut self.shape_data_cache, shaped, run);
+        font.charmap().map_unicode(ch).is_some()
+    }
+}
+
+/// The font `run` of `shaped` was shaped with, and its key in `cache`.
+fn run_font<'c>(
+    cache: &'c mut LruCache<cache::ShapeDataKey, harfrust::Font>,
+    shaped: &ShapedText,
+    run: &ShapedRun,
+) -> (cache::ShapeDataKey, &'c harfrust::Font) {
+    let font = &shaped.fonts()[run.font_index];
+    let face = cache::ShapeDataKey::new(font.font.data.id(), font.font.index);
+    let base_font = cache.entry(face, || {
+        let (data, _) = font.font.data.clone().into_raw_parts();
+        // TODO: How do we want to handle errors like this?
+        harfrust::Font::new(data, font.font.index).unwrap()
+    });
+    (face, base_font)
 }
 
 /// An edit made to one edge of a line.
