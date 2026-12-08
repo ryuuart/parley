@@ -29,6 +29,7 @@ mod editor;
 mod emoji;
 mod exclusions;
 mod floats;
+mod hyphen;
 mod inline_objects;
 mod issues;
 mod line_break;
