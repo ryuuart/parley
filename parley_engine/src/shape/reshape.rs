@@ -1126,7 +1126,7 @@ impl Reshaper {
             characters,
             (chars.start as usize..chars.end as usize).into(),
             shaped.has_safe_to_concat_flags,
-            false,
+            run.upright,
         );
 
         reshaped.runs.push(ReshapedRun {
@@ -1170,7 +1170,9 @@ impl Reshaper {
             )
             .build();
 
-        let direction = if run.bidi_level.is_rtl() {
+        let direction = if run.upright {
+            harfrust::Direction::TopToBottom
+        } else if run.bidi_level.is_rtl() {
             harfrust::Direction::RightToLeft
         } else {
             harfrust::Direction::LeftToRight
