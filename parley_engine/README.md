@@ -69,6 +69,7 @@ shaper.shape_text(
             language: None,
             features: &[],
             variations: &[],
+            vertical: false,
         },
      }],
      select_font, // Selects fonts covering each cluster.

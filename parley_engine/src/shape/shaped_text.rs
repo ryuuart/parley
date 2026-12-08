@@ -318,6 +318,7 @@ impl ShapedText {
         font: &FontInstance,
         glyph_buffer: &harfrust::Buffer,
         normalized_coords: &[harfrust::font::NormalizedCoord],
+        upright: bool,
     ) {
         debug_assert_eq!(
             range.char_range.len(),
@@ -412,6 +413,7 @@ impl ShapedText {
                 &self.characters,
                 characters_start,
                 self.has_safe_to_concat_flags,
+                upright,
             );
         } else {
             process_shaped_clusters(
@@ -423,6 +425,7 @@ impl ShapedText {
                 &self.characters,
                 characters_start,
                 self.has_safe_to_concat_flags,
+                upright,
             );
             // Reverse each cluster's glyphs, such that they are in paint order.
             //
@@ -450,6 +453,7 @@ impl ShapedText {
             script: segment.script,
             language: options.language,
             font_metrics,
+            upright,
         });
     }
 }
@@ -485,6 +489,14 @@ pub struct ShapedRun {
     pub language: Option<Language>,
     /// The font metrics of this run.
     pub font_metrics: FontMetrics,
+    /// Whether the run was shaped top to bottom, for characters that stand upright in a
+    /// vertical column.
+    ///
+    /// The advance of each of its glyphs is then the distance down the column to the next,
+    /// and each glyph's offset is from the point at the middle of the column where the glyph
+    /// starts, to the glyph's own origin on its horizontal baseline: `x` across the column and
+    /// `y` down it.
+    pub upright: bool,
 }
 
 /// Processes shaped glyphs from `HarfRust` and converts them into `ShapedCluster` and `Glyph`.
@@ -515,6 +527,7 @@ fn process_shaped_clusters<'a>(
     characters: &[Character],
     characters_start: usize,
     produce_safe_to_concat_flags: bool,
+    upright: bool,
 ) {
     struct Cluster {
         id: u32,
@@ -620,7 +633,13 @@ fn process_shaped_clusters<'a>(
             x: (glyph_pos.x_offset as f32) * scale_factor,
             // Convert from font space (Y-up) to layout space (Y-down)
             y: -(glyph_pos.y_offset as f32) * scale_factor,
-            advance: (glyph_pos.x_advance as f32) * scale_factor,
+            // A glyph shaped top to bottom advances down the column, which in font space is
+            // a negative distance along y.
+            advance: if upright {
+                -(glyph_pos.y_advance as f32) * scale_factor
+            } else {
+                (glyph_pos.x_advance as f32) * scale_factor
+            },
         };
         if cluster.glyphs == 0 && glyph.x == 0. && glyph.y == 0. {
             // Defer this potential zero-offset, single glyph cluster
@@ -759,6 +778,7 @@ mod tests {
                 language: None,
                 features: &[],
                 variations: &[],
+                vertical: false,
             },
         }];
         shaper.shape_text(
@@ -941,6 +961,7 @@ mod tests {
                     language: None,
                     features: &[],
                     variations: &[],
+                    vertical: false,
                 },
             },
             Item {
@@ -951,6 +972,7 @@ mod tests {
                     language: None,
                     features: &[],
                     variations: &[],
+                    vertical: false,
                 },
             },
         ];

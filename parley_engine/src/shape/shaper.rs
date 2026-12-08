@@ -40,6 +40,15 @@ pub struct ShapeOptions<'a> {
     pub features: &'a [FontFeature],
     /// The font variations that are constant over an item.
     pub variations: &'a [FontVariation],
+    /// Whether the item is set in a vertical column.
+    ///
+    /// Characters that stand upright in a column, by their Unicode `Vertical_Orientation`, are
+    /// then shaped top to bottom in runs of their own, marked [`ShapedRun::upright`], whose
+    /// glyph advances are the distances down the column. All other characters are shaped as
+    /// they are for horizontal text, to be laid on their side.
+    ///
+    /// [`ShapedRun::upright`]: crate::ShapedRun::upright
+    pub vertical: bool,
 }
 
 /// The font instance to shape an item with.
@@ -276,11 +285,14 @@ fn shape_segment(
     let char_cluster = &mut scx.char_cluster;
 
     // Shaping inputs that are constant over the segment.
-    let direction = if segment.bidi_level.is_rtl() {
+    let sideways_direction = if segment.bidi_level.is_rtl() {
         harfrust::Direction::RightToLeft
     } else {
         harfrust::Direction::LeftToRight
     };
+    let vertical_orientation = options
+        .vertical
+        .then(icu_properties::CodePointMapData::<icu_properties::props::VerticalOrientation>::new);
     let hb_script = script_to_harfrust(segment.script);
     let language = options
         .language
@@ -296,7 +308,12 @@ fn shape_segment(
     }));
 
     // Shape a run of the segment with a single font, appending it to `shaped_text`.
-    let mut shape_run = |font: &FontInstance, range: TextRange| {
+    let mut shape_run = |font: &FontInstance, range: TextRange, upright: bool| {
+        let direction = if upright {
+            harfrust::Direction::TopToBottom
+        } else {
+            sideways_direction
+        };
         // Create harfrust font instance
         let base_font = scx.shape_data_cache.entry(
             cache::ShapeDataKey::new(font.font.data.id(), font.font.index),
@@ -394,6 +411,7 @@ fn shape_segment(
             font,
             buffer,
             instance.normalized_coords(),
+            upright,
         );
     };
 
@@ -401,6 +419,8 @@ fn shape_segment(
     // returns the same font, or a single inline object.
     let mut run: Option<(FontInstance, TextRange)> = None;
     let mut run_is_inline_object = false;
+    // Whether the run being accumulated stands upright in a vertical column.
+    let mut run_upright = false;
 
     // The segment's characters with their analysis data and style indices.
     let mut chars = segment_text
@@ -431,11 +451,23 @@ fn shape_segment(
         // doesn't need a font of its own, so it takes the current run's.
         let is_inline_object = char_info[char_start].is_inline_object();
         if is_inline_object && let Some((run_font, run_range)) = run.take() {
-            shape_run(&run_font, run_range);
+            shape_run(&run_font, run_range, run_upright);
             run = Some((run_font, grapheme));
             run_is_inline_object = true;
+            run_upright = false;
             continue;
         }
+
+        // A grapheme stands upright or lies on its side as its first character does.
+        let upright = vertical_orientation.is_some_and(|orientation| {
+            use icu_properties::props::VerticalOrientation as Orientation;
+            text[byte_start..byte_end].chars().next().is_some_and(|ch| {
+                let orientation = orientation.get(ch);
+                orientation == Orientation::Upright
+                    || orientation == Orientation::TransformedUpright
+                    || orientation == Orientation::TransformedRotated
+            })
+        });
 
         let font = select_font
             .select_font(segment, options, char_cluster)
@@ -444,20 +476,22 @@ fn shape_segment(
         if let Some((run_font, run_range)) = &mut run
             && run_font.as_ref() == font
             && !run_is_inline_object
+            && run_upright == upright
         {
             run_range.byte_range.end = byte_end;
             run_range.char_range.end = char_end;
         } else {
             if let Some((run_font, run_range)) = run.take() {
-                // The font changed: shape the previous run.
-                shape_run(&run_font, run_range);
+                // The font or the orientation changed: shape the previous run.
+                shape_run(&run_font, run_range, run_upright);
             }
             run = Some((font.into(), grapheme));
             run_is_inline_object = is_inline_object;
+            run_upright = upright;
         }
     }
     if let Some((run_font, run_range)) = run {
-        shape_run(&run_font, run_range);
+        shape_run(&run_font, run_range, run_upright);
     }
 
     Ok(())

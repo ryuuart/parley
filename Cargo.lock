@@ -1266,7 +1266,7 @@ dependencies = [
  "objc2-core-foundation",
  "objc2-core-text",
  "objc2-foundation 0.3.2",
- "parlance",
+ "parlance 0.1.2",
  "read-fonts 0.46.0",
  "roxmltree",
  "smallvec",
@@ -2738,6 +2738,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "parlance"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d4dcf6494b3c3efb17296ea83ed6b0040d857785b2806e66d61ef3f73f5e03ef"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "parley"
 version = "0.13.0"
 dependencies = [
@@ -2749,7 +2758,7 @@ dependencies = [
  "icu_segmenter",
  "linebender_resource_handle",
  "oxipng",
- "parlance",
+ "parlance 0.1.2",
  "parley_dev",
  "parley_engine",
  "peniko",
@@ -2803,7 +2812,7 @@ dependencies = [
  "icu_provider",
  "icu_segmenter",
  "linebender_resource_handle",
- "parlance",
+ "parlance 0.1.2",
  "parley_data",
  "parley_emoji",
  "skrifa 0.49.0",
