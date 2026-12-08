@@ -24,6 +24,7 @@ pub(crate) struct BuilderOptions<'a> {
     scale: f32,
     quantize: bool,
     base_direction: BaseDirection,
+    vertical: bool,
     line_break_override: Option<&'a LineBreakOverrideFn>,
     dictionary_provider: Option<&'a dyn DictionaryProvider>,
 }
@@ -34,6 +35,7 @@ impl BuilderOptions<'_> {
             scale,
             quantize,
             base_direction: BaseDirection::Auto,
+            vertical: false,
             line_break_override: None,
             dictionary_provider: None,
         }
@@ -113,6 +115,18 @@ impl<'b, B: Brush> RangedBuilder<'b, B> {
     /// The default is [`BaseDirection::Auto`], which infers the direction from the text.
     pub fn set_base_direction(&mut self, base_direction: BaseDirection) {
         self.options.base_direction = base_direction;
+    }
+
+    /// Sets whether the text is shaped for a vertical column.
+    ///
+    /// The layout's lines still run along its inline axis: a caller that sets vertical text
+    /// stands the layout on end. Runs of characters that stand upright in a column are shaped
+    /// top to bottom and report [`Run::is_upright`]; their glyph advances are the distances
+    /// down the column, so lines break where columns of that length end.
+    ///
+    /// [`Run::is_upright`]: crate::Run::is_upright
+    pub fn set_vertical(&mut self, vertical: bool) {
+        self.options.vertical = vertical;
     }
 
     /// Set the callback which will be called as a first provider of line breaking decisions.
@@ -347,6 +361,18 @@ impl<'b, B: Brush> StyleRunBuilder<'b, B> {
         self.options.base_direction = base_direction;
     }
 
+    /// Sets whether the text is shaped for a vertical column.
+    ///
+    /// The layout's lines still run along its inline axis: a caller that sets vertical text
+    /// stands the layout on end. Runs of characters that stand upright in a column are shaped
+    /// top to bottom and report [`Run::is_upright`]; their glyph advances are the distances
+    /// down the column, so lines break where columns of that length end.
+    ///
+    /// [`Run::is_upright`]: crate::Run::is_upright
+    pub fn set_vertical(&mut self, vertical: bool) {
+        self.options.vertical = vertical;
+    }
+
     /// Set the callback which will be called as a first provider of line breaking decisions.
     ///
     /// See [`LineBreakOverrideFn`] for more details.
@@ -519,6 +545,18 @@ impl<'b, B: Brush> TreeBuilder<'b, B> {
         self.options.base_direction = base_direction;
     }
 
+    /// Sets whether the text is shaped for a vertical column.
+    ///
+    /// The layout's lines still run along its inline axis: a caller that sets vertical text
+    /// stands the layout on end. Runs of characters that stand upright in a column are shaped
+    /// top to bottom and report [`Run::is_upright`]; their glyph advances are the distances
+    /// down the column, so lines break where columns of that length end.
+    ///
+    /// [`Run::is_upright`]: crate::Run::is_upright
+    pub fn set_vertical(&mut self, vertical: bool) {
+        self.options.vertical = vertical;
+    }
+
     /// Set the callback which will be called as a first provider of line breaking decisions.
     ///
     /// See [`LineBreakOverrideFn`] for more details.
@@ -678,6 +716,7 @@ fn build_into_layout<B: Brush>(
             text,
             layout,
             &mut lcx.style_features,
+            options.vertical,
         );
     }
 

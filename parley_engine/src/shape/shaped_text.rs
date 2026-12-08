@@ -286,6 +286,7 @@ impl ShapedText {
         font: &FontInstance,
         glyph_buffer: &harfrust::Buffer,
         font_instance: &harfrust::Font,
+        upright: bool,
     ) {
         debug_assert_eq!(
             range.char_range.end - range.char_range.start,
@@ -361,6 +362,7 @@ impl ShapedText {
             &self.characters,
             Range::from(characters_start..self.characters.len()),
             self.has_safe_to_concat_flags,
+            upright,
         );
 
         self.runs.push(ShapedRun {
@@ -376,6 +378,7 @@ impl ShapedText {
             script: segment.script,
             language: options.language,
             font_metrics,
+            upright,
         });
     }
 }
@@ -408,6 +411,14 @@ pub struct ShapedRun {
     pub language: Option<Language>,
     /// The font metrics of this run.
     pub font_metrics: FontMetrics,
+    /// Whether the run was shaped top to bottom, for characters that stand upright in a
+    /// vertical column.
+    ///
+    /// The advance of each of its glyphs is then the distance down the column to the next,
+    /// and each glyph's offset is from the point at the middle of the column where the glyph
+    /// starts, to the glyph's own origin on its horizontal baseline: `x` across the column and
+    /// `y` down it.
+    pub upright: bool,
 }
 
 /// Append the clusters and glyphs of `glyph_buffer`.
@@ -420,6 +431,7 @@ pub(crate) fn push_glyph_buffer(
     characters: &[Character],
     characters_range: Range<usize>,
     produce_safe_to_concat_flags: bool,
+    upright: bool,
 ) -> (Range<u32>, Range<usize>) {
     // `HarfRust` returns glyphs in visual order, so we need to process them as such while
     // maintaining logical ordering of clusters.
@@ -438,6 +450,7 @@ pub(crate) fn push_glyph_buffer(
             characters,
             characters_range,
             produce_safe_to_concat_flags,
+            upright,
         );
     } else {
         process_shaped_clusters(
@@ -449,6 +462,7 @@ pub(crate) fn push_glyph_buffer(
             characters,
             characters_range,
             produce_safe_to_concat_flags,
+            upright,
         );
         // Reverse each cluster's glyphs, such that they are in paint order.
         //
@@ -496,6 +510,7 @@ fn process_shaped_clusters<'a>(
     characters: &[Character],
     characters_range: Range<usize>,
     produce_safe_to_concat_flags: bool,
+    upright: bool,
 ) {
     struct Cluster {
         id: u32,
@@ -613,7 +628,13 @@ fn process_shaped_clusters<'a>(
             x: (glyph_pos.x_offset as f32) * scale_factor,
             // Convert from font space (Y-up) to layout space (Y-down)
             y: -(glyph_pos.y_offset as f32) * scale_factor,
-            advance: (glyph_pos.x_advance as f32) * scale_factor,
+            // A glyph shaped top to bottom advances down the column, which in font space is
+            // a negative distance along y.
+            advance: if upright {
+                -(glyph_pos.y_advance as f32) * scale_factor
+            } else {
+                (glyph_pos.x_advance as f32) * scale_factor
+            },
         };
         if cluster.glyphs == 0 && glyph.x == 0. && glyph.y == 0. {
             // Defer this potential zero-offset, single glyph cluster
@@ -743,6 +764,7 @@ pub(crate) mod tests {
                 language: None,
                 features: &[],
                 variations: &[],
+                vertical: false,
             },
         }];
         shaper.shape_text(
@@ -925,6 +947,7 @@ pub(crate) mod tests {
                     language: None,
                     features: &[],
                     variations: &[],
+                    vertical: false,
                 },
             },
             Item {
@@ -935,6 +958,7 @@ pub(crate) mod tests {
                     language: None,
                     features: &[],
                     variations: &[],
+                    vertical: false,
                 },
             },
         ];

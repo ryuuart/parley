@@ -1126,6 +1126,7 @@ impl Reshaper {
             characters,
             (chars.start as usize..chars.end as usize).into(),
             shaped.has_safe_to_concat_flags,
+            false,
         );
 
         reshaped.runs.push(ReshapedRun {

@@ -174,6 +174,16 @@ impl<'a, B: Brush> Run<'a, B> {
         self.bidi_level().is_rtl()
     }
 
+    /// Returns `true` if the run was shaped top to bottom, for characters that stand upright
+    /// in a vertical column.
+    ///
+    /// The advance of each of its glyphs is then the distance down the column, and a glyph's
+    /// `x` and `y` are across and down the column from the point at the column's middle where
+    /// the glyph starts, to the glyph's own origin.
+    pub fn is_upright(&self) -> bool {
+        self.shaped.upright
+    }
+
     /// Returns the number of clusters in the run.
     ///
     /// Note this counts the run's clusters, so the cost is linear in the run's length. To check

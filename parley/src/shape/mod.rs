@@ -53,6 +53,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
     text: &str,
     layout: &mut Layout<B>,
     style_features: &'a mut Vec<SmallVec<[FontFeature; 8]>>,
+    vertical: bool,
 ) {
     let scale = layout.data.scale;
 
@@ -174,6 +175,7 @@ pub(crate) fn shape_text<'a, B: Brush>(
                     point_size: item_style.font_size / scale,
                     features: &style_features[item_style_index as usize],
                     variations: rcx.variations(item_style.font_variations).unwrap_or(&[]),
+                    vertical,
                 },
             })
         })
